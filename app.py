@@ -11,6 +11,7 @@ import time
 from flask import Flask, render_template, request, jsonify, send_from_directory, make_response
 
 from script import run_analysis
+from data_api import fetch_user_activity, fetch_user_trades
 import database as db
 
 # 后台管理路径（从环境变量读取，默认随机生成）
@@ -169,10 +170,9 @@ def get_multi_markets():
         # 先获取用户所有活动（包括 neg-risk 交易）
         user_activities = []
         try:
-            activity_resp = req.get(f'https://data-api.polymarket.com/activity?user={address}&limit=500', timeout=30)
-            if activity_resp.status_code == 200:
-                user_activities = activity_resp.json() if isinstance(activity_resp.json(), list) else []
-        except:
+            # Data API v2, cursor-paged: full history, not just the latest page
+            user_activities = fetch_user_activity(address, activity_type='TRADE')
+        except Exception:
             pass
         
         # 按 conditionId 建立活动索引
@@ -202,24 +202,8 @@ def get_multi_markets():
             # 方法2: 如果 activity 没有，尝试 trades API
             if trade_count == 0:
                 try:
-                    trades_resp = req.get('https://data-api.polymarket.com/trades', params={
-                        'market': condition_id,
-                        'user': address,
-                        'limit': 1
-                    }, timeout=10)
-                    
-                    trades = trades_resp.json() if trades_resp.status_code == 200 else []
-                    trade_count = len(trades) if isinstance(trades, list) else 0
-                    
-                    if trade_count > 0:
-                        count_resp = req.get('https://data-api.polymarket.com/trades', params={
-                            'market': condition_id,
-                            'user': address,
-                            'limit': 500
-                        }, timeout=15)
-                        all_trades = count_resp.json() if count_resp.status_code == 200 else []
-                        trade_count = len(all_trades) if isinstance(all_trades, list) else 0
-                except:
+                    trade_count = len(fetch_user_trades(address, condition_id=condition_id))
+                except Exception:
                     pass
             
             # 方法3 (v2.0 新增): 查询链上持仓余额

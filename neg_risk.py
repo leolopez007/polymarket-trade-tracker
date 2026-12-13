@@ -4,6 +4,8 @@ Neg-Risk 交易分析模块
 用于识别和分析 Polymarket 多选项市场的 Neg-Risk 转换交易
 """
 import requests
+
+from data_api import fetch_user_activity
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass, field, asdict
 
@@ -1239,12 +1241,9 @@ def get_user_chain_events(
     
     # 1. 从 Activity API 获取用户的所有交易哈希
     try:
-        resp = requests.get(
-            f'https://data-api.polymarket.com/activity?user={user_address}&limit=1000',
-            timeout=30
-        )
-        activities = resp.json() if resp.status_code == 200 else []
-    except:
+        # Data API v2, cursor-paged full history (v1 retired 2026-11-02)
+        activities = fetch_user_activity(user_address)
+    except Exception:
         activities = []
     
     # 收集所有交易哈希，并记录哪些交易包含 TRADE
@@ -1536,12 +1535,9 @@ def get_user_all_chain_activity(
     
     # 1. 获取 Activity API 记录 (包含交易)
     try:
-        resp = requests.get(
-            f'https://data-api.polymarket.com/activity?user={user_address}&limit=1000',
-            timeout=30
-        )
-        activities = resp.json() if resp.status_code == 200 else []
-    except:
+        # Data API v2, cursor-paged full history (v1 retired 2026-11-02)
+        activities = fetch_user_activity(user_address)
+    except Exception:
         activities = []
     
     # Activity 记录转换
