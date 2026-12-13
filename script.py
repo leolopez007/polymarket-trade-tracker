@@ -12,6 +12,8 @@ import numpy as np
 import matplotlib.patheffects as pe
 import matplotlib.ticker as ticker
 
+from data_api import fetch_user_activity, fetch_user_trades
+
 # Neg-Risk 模块导入
 try:
     from neg_risk import (
@@ -216,7 +218,7 @@ def get_text(key, lang='zh', **kwargs):
     return text
 
 SEARCH_URL = "https://gamma-api.polymarket.com/public-search"
-TRADES_URL = "https://data-api.polymarket.com/trades"
+# Data API v1 (/trades, /activity) was retired 2026-11-02; see data_api.py.
 PRICE_RESOLUTION_THRESHOLD = 0.5
 
 # CTF Exchange 合约地址 (需要排除)
@@ -746,80 +748,45 @@ def search_market(query):
     return None, None
 
 
-def fetch_trades(condition_id, user_address, page_limit=500):
-    """Fetch all trades for a condition/user with simple pagination."""
-    all_trades = []
-    offset = 0
-
-    while True:
-        params = {
-            "limit": page_limit,
-            "offset": offset,
-            "takerOnly": "false",
-            "market": condition_id,
-            "user": user_address,
-        }
-        try:
-            resp = requests.get(TRADES_URL, params=params, timeout=15)
-            resp.raise_for_status()
-            data = resp.json()
-        except requests.RequestException as exc:
-            print(f"获取交易错误: {exc}")
-            return []
-
-        if isinstance(data, dict):
-            batch = data.get("trades", [])
-        elif isinstance(data, list):
-            batch = data
-        else:
-            batch = []
-
-        all_trades.extend(batch)
-        if len(batch) < page_limit:
-            break
-        offset += page_limit
-
-    return all_trades
+def fetch_trades(condition_id, user_address):
+    """Fetch all trades for a condition/user (Data API v2, cursor-paged)."""
+    try:
+        return fetch_user_trades(user_address, condition_id=condition_id)
+    except requests.RequestException as exc:
+        print(f"获取交易错误: {exc}")
+        return []
 
 
-def fetch_activities(condition_id, user_address, limit=500):
+def fetch_activities(condition_id, user_address):
     """
     使用 activity API 获取用户活动（包括 neg-risk 交易）
-    返回格式与 fetch_trades 兼容
+    返回格式与 fetch_trades 兼容。v2 按 condition + type 服务端过滤，
+    并用游标翻页拉全量，不再只有最近一页。
     """
     try:
-        url = f"https://data-api.polymarket.com/activity?user={user_address}&limit={limit}"
-        resp = requests.get(url, timeout=30)
-        resp.raise_for_status()
-        activities = resp.json()
+        activities = fetch_user_activity(
+            user_address, condition_id=condition_id, activity_type="TRADE"
+        )
     except requests.RequestException as exc:
         print(f"获取活动错误: {exc}")
         return []
-    
-    if not isinstance(activities, list):
-        return []
-    
-    # 过滤目标市场的 TRADE 类型活动
+
     trades = []
     for a in activities:
-        if a.get("conditionId") == condition_id and a.get("type") == "TRADE":
-            # 转换为 trades API 兼容的格式
-            trade = {
-                "transactionHash": a.get("transactionHash"),
-                "timestamp": a.get("timestamp"),
-                "side": a.get("side", "").upper(),  # BUY/SELL
-                "size": a.get("size"),
-                "price": a.get("price"),
-                "outcome": a.get("outcome"),
-                "outcomeIndex": a.get("outcomeIndex", 0),
-                "title": a.get("title"),
-                "name": a.get("name"),
-                "pseudonym": a.get("pseudonym"),
-                "asset": a.get("asset"),
-                "usdcSize": a.get("usdcSize"),
-            }
-            trades.append(trade)
-    
+        trades.append({
+            "transactionHash": a.get("transactionHash"),
+            "timestamp": a.get("timestamp"),
+            "side": (a.get("side") or "").upper(),  # BUY/SELL
+            "size": a.get("size"),
+            "price": a.get("price"),
+            "outcome": a.get("outcome"),
+            "outcomeIndex": a.get("outcomeIndex", 0),
+            "title": a.get("title"),
+            "name": a.get("name"),
+            "pseudonym": a.get("pseudonym"),
+            "asset": a.get("asset"),
+            "usdcSize": a.get("usdcSize"),
+        })
     return trades
 
 

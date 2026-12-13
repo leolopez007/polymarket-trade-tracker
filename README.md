@@ -107,7 +107,7 @@ python app.py
 This tool uses the following public APIs:
 
 - `gamma-api.polymarket.com` - Market data
-- `data-api.polymarket.com` - Trading activity
+- `data-api.polymarket.com/v2` - Trading activity (v1 retired 2026-11-02; cursor pagination, full history)
 - `clob.polymarket.com` - Order book data
 - `polygon-rpc.com` - Blockchain data
 
